@@ -57,7 +57,37 @@ class AirBatteryModel {
     static var lock = false
     static var Devices: [Device] = []
     static let machineType = ud.string(forKey: "machineType") ?? "Mac"
-    static let key = "com.lihaoyun6.AirBattery.widget"
+    static let appGroupIdentifier = Bundle.main.object(forInfoDictionaryKey: "AirBatteryAppGroup") as? String ?? ""
+
+    /// The app and widget share data through their App Group, never through
+    /// the widget extension's private container.
+    static var sharedDataDirectory: URL {
+        guard !appGroupIdentifier.isEmpty,
+              let container = fd.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) else {
+            fatalError("AirBattery App Group is unavailable. Check signing and provisioning.")
+        }
+        let directory = container.appendingPathComponent("AirBatteryData", isDirectory: true)
+        do {
+            try fd.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
+        } catch {
+            fatalError("Unable to create AirBattery shared data directory: \(error)")
+        }
+        return directory
+    }
+
+    static var sharedNearcastDirectory: URL {
+        let directory = sharedDataDirectory.appendingPathComponent("NearcastData", isDirectory: true)
+        do {
+            try fd.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
+        } catch {
+            fatalError("Unable to create AirBattery Nearcast directory: \(error)")
+        }
+        return directory
+    }
+
+    static var isWidgetExtension: Bool {
+        Bundle.main.bundleURL.pathExtension == "appex"
+    }
     
     static func updateDevice(_ device: Device) {
         //let blockedItems = (ud.object(forKey: "blockedDevices") as? [String]) ?? [String]()
@@ -126,28 +156,17 @@ class AirBatteryModel {
     }
     
     static func singleDeviceName() -> String {
-        var url: URL
-        let bundleIdentifier = Bundle.main.bundleIdentifier
-        if bundleIdentifier == key {
-            url = fd.urls(for: .documentDirectory, in: .userDomainMask).first!.appendingPathComponent("singleDeviceName")
+        let url = sharedDataDirectory.appendingPathComponent("singleDeviceName")
+        if isWidgetExtension {
             let devicename = try? String(contentsOf: url, encoding: .utf8)
             return devicename ?? ""
-        } else {
-            url = fd.urls(for: .libraryDirectory, in: .userDomainMask).first!.appendingPathComponent("Containers/\(key)/Data/Documents/singleDeviceName")
-            try? ud.string(forKey: "deviceOnWidget")?.write(to: url, atomically: true, encoding: .utf8)
         }
+        try? ud.string(forKey: "deviceOnWidget")?.write(to: url, atomically: true, encoding: .utf8)
         return ""
     }
     
     static func getJsonURL() -> URL {
-        var url: URL
-        let bundleIdentifier = Bundle.main.bundleIdentifier
-        if bundleIdentifier == key {
-            url = fd.urls(for: .documentDirectory, in: .userDomainMask).first!.appendingPathComponent("data.json")
-        } else {
-            url = fd.urls(for: .libraryDirectory, in: .userDomainMask).first!.appendingPathComponent("Containers/\(key)/Data/Documents/data.json")
-        }
-        return url
+        sharedDataDirectory.appendingPathComponent("data.json")
     }
     
     static func writeData(){
